@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {
+  createApplication,
+  filterApplications,
+  getDashboardStats,
+  loadApplications,
+  saveApplications,
+  STORAGE_KEY,
+} from './applications.js'
+
+const applications = [
+  {
+    id: 'one',
+    title: 'Desenvolvedora Frontend',
+    company: 'Estúdio Aurora',
+    status: 'interview',
+    appliedAt: '2026-11-18',
+    url: 'https://example.com/vaga',
+    notes: 'Conversar com a equipe de produto',
+    createdAt: '2026-11-10T12:00:00.000Z',
+    updatedAt: '2026-11-18T12:00:00.000Z',
+  },
+  {
+    id: 'two',
+    title: 'Pessoa desenvolvedora',
+    company: 'Nuvem',
+    status: 'saved',
+    appliedAt: '',
+    url: '',
+    notes: '',
+    createdAt: '2026-11-12T12:00:00.000Z',
+    updatedAt: '2026-11-12T12:00:00.000Z',
+  },
+  {
+    id: 'three',
+    title: 'Engenheira de software',
+    company: 'Horizonte',
+    status: 'offer',
+    appliedAt: '2026-11-15',
+    url: '',
+    notes: '',
+    createdAt: '2026-11-12T12:00:00.000Z',
+    updatedAt: '2026-11-20T12:00:00.000Z',
+  },
+]
+
+test('creates an application with trimmed fields and timestamps', () => {
+  const application = createApplication(
+    {
+      title: '  Desenvolvedora Backend  ',
+      company: '  Nuvem  ',
+      status: 'applied',
+      appliedAt: '2026-11-21',
+      url: 'https://example.com/jobs/1',
+      notes: '  Conversa inicial  ',
+    },
+    {
+      id: 'new-id',
+      now: new Date('2026-11-22T10:00:00.000Z'),
+    },
+  )
+
+  assert.equal(application.title, 'Desenvolvedora Backend')
+  assert.equal(application.company, 'Nuvem')
+  assert.equal(application.notes, 'Conversa inicial')
+  assert.equal(application.createdAt, '2026-11-22T10:00:00.000Z')
+  assert.equal(application.updatedAt, '2026-11-22T10:00:00.000Z')
+})
+
+test('rejects missing required fields and unsafe or malformed links', () => {
+  assert.throws(
+    () =>
+      createApplication({
+        title: ' ',
+        company: 'Nuvem',
+        status: 'saved',
+        appliedAt: '',
+        url: '',
+        notes: '',
+      }),
+    /Preencha o cargo/,
+  )
+
+  assert.throws(
+    () =>
+      createApplication({
+        title: 'Frontend',
+        company: 'Nuvem',
+        status: 'saved',
+        appliedAt: '',
+        url: 'javascript:alert(1)',
+        notes: '',
+      }),
+    /http:\/\/ ou https:\/\//,
+  )
+})
+
+test('filters by status and searches company, role, and notes', () => {
+  assert.deepEqual(
+    filterApplications(applications, 'AURORA').map((item) => item.id),
+    ['one'],
+  )
+  assert.deepEqual(
+    filterApplications(applications, 'equipe de produto').map((item) => item.id),
+    ['one'],
+  )
+  assert.deepEqual(
+    filterApplications(applications, '', 'offer').map((item) => item.id),
+    ['three'],
+  )
+})
+
+test('summarizes saved, active, interview, and offer counts', () => {
+  assert.deepEqual(getDashboardStats(applications), {
+    saved: 1,
+    active: 1,
+    interviews: 1,
+    offers: 1,
+  })
+})
+
+test('persists valid records and reports malformed saved data', () => {
+  const values = new Map()
+  const storage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+  }
+
+  saveApplications(applications, storage)
+  assert.deepEqual(loadApplications(storage), applications)
+  assert.equal(values.has(STORAGE_KEY), true)
+
+  values.set(STORAGE_KEY, JSON.stringify({ invalid: true }))
+  assert.throws(() => loadApplications(storage), /formato dos dados salvos/)
+})
+
+test('reports browser storage failures instead of hiding them', () => {
+  const unavailableStorage = {
+    setItem() {
+      throw new Error('quota exceeded')
+    },
+  }
+
+  assert.throws(
+    () => saveApplications([], unavailableStorage),
+    /Não foi possível salvar os dados: quota exceeded/,
+  )
+})
